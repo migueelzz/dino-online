@@ -31,6 +31,26 @@ function generateRoomCode() {
     return code;
 }
 
+function generateSecretCode() {
+    return Math.floor(1000 + Math.random() * 9000).toString();
+}
+
+function getSanitizedRoomList() {
+    const sanitizedRooms = {};
+    for (const roomCode in rooms) {
+        if (rooms[roomCode]) {
+            sanitizedRooms[roomCode] = {
+                host: rooms[roomCode].host,
+                players: rooms[roomCode].players,
+                gameState: rooms[roomCode].gameState,
+                isPrivate: rooms[roomCode].isPrivate,
+                playerCount: Object.keys(rooms[roomCode].players).length
+            };
+        }
+    }
+    return sanitizedRooms;
+}
+
 function getRoomCodeBySocketId(socketId) {
     for (const roomCode in rooms) {
         if (rooms[roomCode] && rooms[roomCode].players[socketId]) {
@@ -58,6 +78,7 @@ function handlePlayerLeave(socketId) {
             delete gameLoops[roomCode];
         }
         delete rooms[roomCode];
+        io.emit('roomListUpdate', getSanitizedRoomList());
         console.log(`Room [${roomCode}] is empty and has been closed.`);
         return;
     }
@@ -69,6 +90,7 @@ function handlePlayerLeave(socketId) {
     }
 
     io.to(roomCode).emit('updateLobby', rooms[roomCode]);
+    io.emit('roomListUpdate', getSanitizedRoomList());
 }
 
 // --- Game Loop ---
@@ -105,8 +127,10 @@ function startGameLoop(roomCode) {
         }
         
         const currentRoom = rooms[roomCode];
+            console.log(`Checking game over condition for room ${roomCode}. Players:`, JSON.stringify(Object.values(currentRoom.players).map(p => ({ isAlive: p.isAlive, nickname: p.nickname }))));
         const allPlayersDead = Object.values(currentRoom.players).every(p => !p.isAlive);
         if (allPlayersDead) {
+            console.log(`All players dead in room ${roomCode}. Emitting gameOver.`);
             clearInterval(gameLoop);
             delete gameLoops[roomCode];
             io.to(roomCode).emit('gameOver', { players: currentRoom.players, hostId: currentRoom.host });
@@ -197,26 +221,44 @@ function startGameLoop(roomCode) {
 io.on('connection', (socket) => {
     console.log('A user connected:', socket.id);
 
-    socket.on('createRoom', () => {
-        const roomCode = generateRoomCode();
-        rooms[roomCode] = { host: socket.id, players: {}, gameState: 'waiting' };
-        socket.join(roomCode);
-        rooms[roomCode].players[socket.id] = { isReady: false };
-        socket.emit('roomCreated', roomCode);
-        socket.emit('requestPlayerSetup');
-        console.log(`Room [${roomCode}] created by ${socket.id}`);
+    socket.on('getRoomList', () => {
+        socket.emit('roomListUpdate', getSanitizedRoomList());
     });
 
-    socket.on('joinRoom', (roomCode) => {
+    socket.on('createRoom', ({ isPrivate }) => {
+        const roomCode = generateRoomCode();
+        const secretCode = isPrivate ? generateSecretCode() : null;
+        rooms[roomCode] = { 
+            host: socket.id, 
+            players: {}, 
+            gameState: 'waiting',
+            isPrivate,
+            secretCode
+        };
+        socket.join(roomCode);
+        rooms[roomCode].players[socket.id] = { isReady: false };
+        socket.emit('roomCreated', { roomCode, secretCode });
+        socket.emit('requestPlayerSetup');
+        io.emit('roomListUpdate', getSanitizedRoomList());
+        console.log(`Room [${roomCode}] created by ${socket.id}. Private: ${isPrivate}`);
+    });
+
+    socket.on('joinRoom', ({ roomCode, accessCode }) => {
         const upperCaseCode = roomCode.toUpperCase();
-        if (!rooms[upperCaseCode]) { return socket.emit('error', 'Sala não encontrada.'); }
-        if (Object.keys(rooms[upperCaseCode].players).length >= 4) { return socket.emit('error', 'A sala está cheia.'); }
+        const room = rooms[upperCaseCode];
+
+        if (!room) { return socket.emit('error', 'Sala não encontrada.'); }
+        if (Object.keys(room.players).length >= 4) { return socket.emit('error', 'A sala está cheia.'); }
+        if (room.isPrivate && room.secretCode !== accessCode) {
+            return socket.emit('error', 'Código de acesso incorreto.');
+        }
 
         socket.join(upperCaseCode);
-        rooms[upperCaseCode].players[socket.id] = { isReady: false };
-        io.to(upperCaseCode).emit('updateLobby', rooms[upperCaseCode]);
-        socket.emit('joinedRoom', upperCaseCode, rooms[upperCaseCode]);
+        room.players[socket.id] = { isReady: false };
+        io.to(upperCaseCode).emit('updateLobby', room);
+        socket.emit('joinedRoom', upperCaseCode, room);
         socket.emit('requestPlayerSetup');
+        io.emit('roomListUpdate', getSanitizedRoomList());
         console.log(`${socket.id} joined room [${upperCaseCode}]`);
     });
 
@@ -228,7 +270,6 @@ io.on('connection', (socket) => {
                 velocityY: 0, isJumping: false, isDucking: false, action: null
             };
             io.to(roomCode).emit('updateLobby', rooms[roomCode]);
-            console.log(`Player ${socket.id} in room ${roomCode} is ready as ${playerData.nickname}`);
         }
     });
     
@@ -242,6 +283,7 @@ io.on('connection', (socket) => {
 
             console.log(`Host starting game in room ${roomCode}`);
             rooms[roomCode].gameState = 'starting';
+            io.emit('roomListUpdate', getSanitizedRoomList());
 
             let countdown = 3;
             const cdInterval = setInterval(() => {

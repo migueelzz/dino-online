@@ -36,20 +36,36 @@
         .dead-player { text-decoration: line-through; }
         #countdown { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 20; font-size: 80px; }
         #gameOverScreen { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 20; text-align: center; display: none; background: rgba(247,247,247,0.8); padding: 40px; border: 3px solid #535353; }
+        #createRoomMenu { border: 3px solid #535353; padding: 20px; margin-bottom: 30px; }
+        #roomList { margin-top: 20px; border: 3px solid #535353; padding: 10px; min-height: 150px; max-height: 300px; overflow-y: auto; }
+        .room-list-item { display: flex; justify-content: space-between; align-items: center; padding: 15px; cursor: pointer; border-bottom: 2px solid #ccc; }
+        .room-list-item:last-child { border-bottom: none; }
+        .room-list-item:hover { background: #e0e0e0; }
+        .room-list-item.in-game { color: #999; cursor: not-allowed; }
+        .room-list-item .lock { margin-left: 10px; }
     </style>
 </head>
 <body>
     <div class="menu-container active" id="mainMenu">
         <div class="menu-title">DINO ONLINE</div>
-        <button class="btn" id="createRoomBtn">CRIAR SALA</button>
-        <div style="margin: 20px 0;">OU</div>
-        <input type="text" id="roomCodeInput" placeholder="CÓDIGO DA SALA" maxlength="5" autocomplete="off">
-        <button class="btn" id="joinRoomBtn">ENTRAR NA SALA</button>
+
+        <div id="createRoomMenu">
+            <div class="menu-subtitle" style="font-size: 20px; margin-bottom: 20px;">CRIAR NOVA SALA</div>
+            <label style="font-size: 14px; margin-right: 15px;"><input type="checkbox" id="isPrivateCheckbox"> Privada</label>
+            <button class="btn" id="confirmCreateRoomBtn">CRIAR</button>
+        </div>
+
+        <div class="menu-subtitle" style="font-size: 20px; margin-bottom: 10px;">SALAS DISPONÍVEIS</div>
+        <div id="roomList">
+            <div style="padding: 20px; text-align: center;">Buscando salas...</div>
+        </div>
+        
         <div id="error-message" style="color: red; margin-top: 15px;"></div>
     </div>
     <div class="menu-container" id="lobby">
         <div class="menu-title">SALA DE ESPERA</div>
         <div class="info-text">CÓDIGO: <strong id="lobbyRoomCode"></strong></div>
+        <div class="info-text" id="lobbySecretCode" style="display: none;">SENHA: <strong id="lobbySecretCodeValue"></strong></div>
         <div id="playerList"></div>
         <div><button class="btn" id="leaveRoomBtn">SAIR DA SALA</button><button class="btn" id="startGameBtn" style="display: none;">INICIAR JOGO</button></div>
     </div>
@@ -79,8 +95,10 @@
         const ui = {
             mainMenu: document.getElementById('mainMenu'), lobby: document.getElementById('lobby'), playerSetupMenu: document.getElementById('playerSetupMenu'),
             step1: document.getElementById('step1'), step2: document.getElementById('step2'), gameCanvas: document.getElementById('gameCanvas'),
-            createRoomBtn: document.getElementById('createRoomBtn'), joinRoomBtn: document.getElementById('joinRoomBtn'), roomCodeInput: document.getElementById('roomCodeInput'),
-            errorMessage: document.getElementById('error-message'), lobbyRoomCode: document.getElementById('lobbyRoomCode'), playerList: document.getElementById('playerList'),
+            isPrivateCheckbox: document.getElementById('isPrivateCheckbox'), confirmCreateRoomBtn: document.getElementById('confirmCreateRoomBtn'),
+            roomList: document.getElementById('roomList'), errorMessage: document.getElementById('error-message'), 
+            lobbyRoomCode: document.getElementById('lobbyRoomCode'), lobbySecretCode: document.getElementById('lobbySecretCode'), 
+            lobbySecretCodeValue: document.getElementById('lobbySecretCodeValue'), playerList: document.getElementById('playerList'),
             leaveRoomBtn: document.getElementById('leaveRoomBtn'), startGameBtn: document.getElementById('startGameBtn'), nicknameInput: document.getElementById('nicknameInput'),
             btnNext1: document.getElementById('btnNext1'), characterGrid: document.getElementById('characterGrid'), btnBack2: document.getElementById('btnBack2'),
             btnReady: document.getElementById('btnReady'), countdown: document.getElementById('countdown'), deadPlayersList: document.getElementById('deadPlayersList'),
@@ -119,36 +137,10 @@
             drawCactus: function(ctx, width, x, y, nightMode) {
                 ctx.fillStyle = nightMode ? '#fff' : '#535353';
                 const scale = 1.5; // Same scale as server
-
-                // The 'y' passed is the top of the bounding box. The original art was for a 35px height.
-                // We adjust the drawing y-position to account for the new, larger scaled height.
                 const y_draw = y - (35 * scale - 35);
-                
-                if (width <= 17 * scale) { // Small cactus
-                    ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale);
-                    ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                    ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                } else if (width <= 34 * scale) { // Medium cactus
-                    ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale);
-                    ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                    ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                    
-                    ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale);
-                    ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                    ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                } else { // Large cactus
-                    ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale);
-                    ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                    ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale);
-
-                    ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale);
-                    ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                    ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale);
-
-                    ctx.fillRect(x + 40*scale, y_draw + 7*scale, 4*scale, 28*scale);
-                    ctx.fillRect(x + 36*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                    ctx.fillRect(x + 44*scale, y_draw + 14*scale, 4*scale, 14*scale);
-                }
+                if (width <= 17 * scale) { ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale); } 
+                else if (width <= 34 * scale) { ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale); } 
+                else { ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 40*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 36*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 44*scale, y_draw + 14*scale, 4*scale, 14*scale); }
             },
             drawPtero: function(ctx, x, y, frame, nightMode) {
                 ctx.fillStyle = nightMode ? '#fff' : '#535353';
@@ -219,18 +211,93 @@
 
         function switchMenu(menuId) { ['mainMenu', 'lobby', 'playerSetupMenu'].forEach(id => ui[id].classList.remove('active')); if(menuId) ui[menuId].classList.add('active'); }
         function updateLobby(room) { switchMenu('lobby'); currentHostId = room.host; ui.playerList.innerHTML = ''; let allReady = Object.keys(room.players).length > 0; for(const id in room.players) { const player = room.players[id]; let text = player.nickname || 'Joining...'; if (player.isReady) text += ` <span class="ready-status">✓</span>`; else allReady = false; const playerEl = document.createElement('div'); playerEl.className = 'player-list-item'; if (id === room.host) playerEl.classList.add('host'); playerEl.innerHTML = text; ui.playerList.appendChild(playerEl); } ui.startGameBtn.style.display = (socket.id === room.host && allReady) ? 'inline-block' : 'none'; }
+        
+        function updateRoomList(rooms) {
+            ui.roomList.innerHTML = '';
+            if (Object.keys(rooms).length === 0) {
+                ui.roomList.innerHTML = '<div style="padding: 20px; text-align: center;">Nenhuma sala encontrada.</div>';
+                return;
+            }
+            for (const roomCode in rooms) {
+                const room = rooms[roomCode];
+                const roomEl = document.createElement('div');
+                roomEl.className = 'room-list-item';
+                if (room.gameState === 'starting' || room.gameState === 'running') {
+                    roomEl.classList.add('in-game');
+                }
+                roomEl.dataset.roomCode = roomCode;
+                roomEl.dataset.isPrivate = room.isPrivate;
+
+                let status = `${room.playerCount}/4`;
+                if (room.gameState !== 'waiting') {
+                    status = 'EM JOGO';
+                }
+
+                roomEl.innerHTML = `
+                    <span>${room.isPrivate ? '<span class="lock">🔒</span>' : ''} SALA ${roomCode}</span>
+                    <span>${status}</span>
+                `;
+                ui.roomList.appendChild(roomEl);
+            }
+        }
+
         function setupEventListeners() {
-            ui.createRoomBtn.addEventListener('click', () => socket.emit('createRoom')); ui.joinRoomBtn.addEventListener('click', () => { const code = ui.roomCodeInput.value.trim(); if(code) socket.emit('joinRoom', {roomCode: code, screenWidth: window.innerWidth}); }); ui.leaveRoomBtn.addEventListener('click', () => socket.emit('leaveRoom')); ui.startGameBtn.addEventListener('click', () => socket.emit('startGameRequest')); ui.playAgainBtn.addEventListener('click', () => { ui.gameOverScreen.style.display = 'none'; socket.emit('playAgainRequest'); }); ui.backToLobbyBtn.addEventListener('click', () => { ui.gameOverScreen.style.display = 'none'; switchMenu('lobby'); }); ui.nicknameInput.addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); }); ui.btnNext1.addEventListener('click', () => { if (ui.nicknameInput.value.trim()) { ui.step1.style.display = 'none'; ui.step2.style.display = 'block'; } }); ui.btnBack2.addEventListener('click', () => { ui.step1.style.display = 'block'; ui.step2.style.display = 'none'; }); ui.characterGrid.addEventListener('click', (e) => { const card = e.target.closest('.character-card'); if (card) { selectedCharacterId = card.dataset.charId; document.querySelectorAll('.character-card').forEach(c => c.classList.remove('selected')); card.classList.add('selected'); ui.btnReady.disabled = false; } }); ui.btnReady.addEventListener('click', () => { const nickname = ui.nicknameInput.value.trim(); if (nickname && selectedCharacterId) { socket.emit('playerReady', { nickname, characterId: selectedCharacterId }); switchMenu('lobby'); } }); }
+            ui.confirmCreateRoomBtn.addEventListener('click', () => {
+                const isPrivate = ui.isPrivateCheckbox.checked;
+                socket.emit('createRoom', { isPrivate });
+            });
+
+            ui.roomList.addEventListener('click', (e) => {
+                const roomItem = e.target.closest('.room-list-item');
+                if (!roomItem || roomItem.classList.contains('in-game')) return;
+
+                const roomCode = roomItem.dataset.roomCode;
+                const isPrivate = roomItem.dataset.isPrivate === 'true';
+
+                if (isPrivate) {
+                    const accessCode = prompt('Esta sala é privada. Digite o código de acesso:');
+                    if (accessCode) {
+                        socket.emit('joinRoom', { roomCode, accessCode });
+                    }
+                } else {
+                    socket.emit('joinRoom', { roomCode });
+                }
+            });
+            
+            ui.leaveRoomBtn.addEventListener('click', () => socket.emit('leaveRoom')); 
+            ui.startGameBtn.addEventListener('click', () => socket.emit('startGameRequest')); 
+            ui.playAgainBtn.addEventListener('click', () => { ui.gameOverScreen.style.display = 'none'; socket.emit('playAgainRequest'); }); 
+            ui.backToLobbyBtn.addEventListener('click', () => { ui.gameOverScreen.style.display = 'none'; switchMenu('lobby'); }); 
+            ui.nicknameInput.addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); }); 
+            ui.btnNext1.addEventListener('click', () => { if (ui.nicknameInput.value.trim()) { ui.step1.style.display = 'none'; ui.step2.style.display = 'block'; } }); 
+            ui.btnBack2.addEventListener('click', () => { ui.step1.style.display = 'block'; ui.step2.style.display = 'none'; }); 
+            ui.characterGrid.addEventListener('click', (e) => { const card = e.target.closest('.character-card'); if (card) { selectedCharacterId = card.dataset.charId; document.querySelectorAll('.character-card').forEach(c => c.classList.remove('selected')); card.classList.add('selected'); ui.btnReady.disabled = false; } }); 
+            ui.btnReady.addEventListener('click', () => { const nickname = ui.nicknameInput.value.trim(); if (nickname && selectedCharacterId) { socket.emit('playerReady', { nickname, characterId: selectedCharacterId }); switchMenu('lobby'); } }); 
+        }
+
         function setupSocketListeners() {
-            socket.on('connect', () => { localPlayerId = socket.id; });
-            socket.on('roomCreated', (roomCode) => { ui.lobbyRoomCode.textContent = roomCode; });
-            socket.on('joinedRoom', (roomCode, room) => { ui.lobbyRoomCode.textContent = roomCode; updateLobby(room); });
+            socket.on('connect', () => { localPlayerId = socket.id; socket.emit('getRoomList'); });
+            socket.on('roomCreated', ({ roomCode, secretCode }) => { 
+                ui.lobbyRoomCode.textContent = roomCode;
+                if (secretCode) {
+                    ui.lobbySecretCode.style.display = 'block';
+                    ui.lobbySecretCodeValue.textContent = secretCode;
+                } else {
+                    ui.lobbySecretCode.style.display = 'none';
+                }
+            });
+            socket.on('joinedRoom', (roomCode, room) => { 
+                ui.lobbyRoomCode.textContent = roomCode; 
+                ui.lobbySecretCode.style.display = 'none';
+                updateLobby(room); 
+            });
             socket.on('requestPlayerSetup', () => { switchMenu('playerSetupMenu'); ui.step1.style.display = 'block'; ui.step2.style.display = 'none'; ui.nicknameInput.value = ''; ui.btnReady.disabled = true; document.querySelectorAll('.character-card').forEach(c => c.classList.remove('selected')); });
             socket.on('updateLobby', (room) => { updateLobby(room); });
-            socket.on('leftRoom', () => { switchMenu('mainMenu'); ui.gameCanvas.style.display = 'none'; if(gameInstance) {gameInstance.destroy(); gameInstance = null;} });
+            socket.on('roomListUpdate', (rooms) => { updateRoomList(rooms); });
+            socket.on('leftRoom', () => { switchMenu('mainMenu'); ui.gameCanvas.style.display = 'none'; if(gameInstance) {gameInstance.destroy(); gameInstance = null;} socket.emit('getRoomList'); });
             socket.on('error', (message) => { ui.errorMessage.textContent = message; setTimeout(() => ui.errorMessage.textContent = '', 3000); });
-            socket.on('gameStarting', (countdown) => { switchMenu(null); ui.countdown.style.display = 'block'; ui.countdown.textContent = countdown > 0 ? countdown : 'GO!'; });
-            socket.on('gameStarted', (room) => { ui.countdown.style.display = 'none'; ui.gameCanvas.style.display = 'block'; gameInstance = new DinoGame(room); requestAnimationFrame(gameInstance.draw); });
+            socket.on('gameStarting', (countdown) => { switchMenu(null); ui.countdown.style.display = 'block'; ui.countdown.textContent = countdown > 0 ? countdown : 'GO!'; ui.gameOverScreen.style.display = 'none'; });
+            socket.on('gameStarted', (room) => { ui.countdown.style.display = 'none'; ui.gameCanvas.style.display = 'block'; ui.gameOverScreen.style.display = 'none'; gameInstance = new DinoGame(room); requestAnimationFrame(gameInstance.draw); });
             socket.on('gameStateUpdate', (state) => gameInstance?.updateState(state));
             socket.on('gameOver', (data) => {
                 if(gameInstance) { gameInstance.destroy(); gameInstance = null; }
@@ -241,11 +308,8 @@
                     playerArray.forEach(p => { rankingHTML += `<div>${p.nickname} - ${p.score}</div>`; });
                     ui.finalRanking.innerHTML = rankingHTML;
                 }
-                if (localPlayerId === currentHostId) {
-                    ui.playAgainBtn.style.display = 'inline-block';
-                } else {
-                    ui.playAgainBtn.style.display = 'none';
-                }
+                if (localPlayerId === currentHostId) { ui.playAgainBtn.style.display = 'inline-block'; } 
+                else { ui.playAgainBtn.style.display = 'none'; }
                 ui.backToLobbyBtn.style.display = 'inline-block';
                 ui.gameOverScreen.style.display = 'block';
             });
