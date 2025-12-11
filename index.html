@@ -137,10 +137,10 @@
             drawCactus: function(ctx, width, x, y, nightMode) {
                 ctx.fillStyle = nightMode ? '#fff' : '#535353';
                 const scale = 1.5; // Same scale as server
-                const y_draw = y - (35 * scale - 35);
-                if (width <= 17 * scale) { ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale); } 
-                else if (width <= 34 * scale) { ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale); } 
-                else { ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 40*scale, y_draw + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 36*scale, y_draw + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 44*scale, y_draw + 14*scale, 4*scale, 14*scale); }
+                // Removed y_draw calculation and replaced y_draw with y directly for drawing
+                if (width <= 17 * scale) { ctx.fillRect(x + 6*scale, y + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y + 14*scale, 4*scale, 14*scale); } 
+                else if (width <= 34 * scale) { ctx.fillRect(x + 6*scale, y + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 23*scale, y + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 19*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 27*scale, y + 14*scale, 4*scale, 14*scale); } 
+                else { ctx.fillRect(x + 6*scale, y + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 2*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 10*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 23*scale, y + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 19*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 27*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 40*scale, y + 7*scale, 4*scale, 28*scale); ctx.fillRect(x + 36*scale, y + 14*scale, 4*scale, 14*scale); ctx.fillRect(x + 44*scale, y + 14*scale, 4*scale, 14*scale); }
             },
             drawPtero: function(ctx, x, y, frame, nightMode) {
                 ctx.fillStyle = nightMode ? '#fff' : '#535353';
@@ -210,7 +210,7 @@
         }
 
         function switchMenu(menuId) { ['mainMenu', 'lobby', 'playerSetupMenu'].forEach(id => ui[id].classList.remove('active')); if(menuId) ui[menuId].classList.add('active'); }
-        function updateLobby(room) { switchMenu('lobby'); currentHostId = room.host; ui.playerList.innerHTML = ''; let allReady = Object.keys(room.players).length > 0; for(const id in room.players) { const player = room.players[id]; let text = player.nickname || 'Joining...'; if (player.isReady) text += ` <span class="ready-status">✓</span>`; else allReady = false; const playerEl = document.createElement('div'); playerEl.className = 'player-list-item'; if (id === room.host) playerEl.classList.add('host'); playerEl.innerHTML = text; ui.playerList.appendChild(playerEl); } ui.startGameBtn.style.display = (socket.id === room.host && allReady) ? 'inline-block' : 'none'; }
+        function updateLobby(room) { currentHostId = room.host; ui.playerList.innerHTML = ''; let allReady = Object.keys(room.players).length > 0; for(const id in room.players) { const player = room.players[id]; let text = player.nickname || 'Joining...'; if (player.isReady) text += ` <span class="ready-status">✓</span>`; else allReady = false; const playerEl = document.createElement('div'); playerEl.className = 'player-list-item'; if (id === room.host) playerEl.classList.add('host'); playerEl.innerHTML = text; ui.playerList.appendChild(playerEl); } ui.startGameBtn.style.display = (socket.id === room.host && allReady) ? 'inline-block' : 'none'; }
         
         function updateRoomList(rooms) {
             ui.roomList.innerHTML = '';
