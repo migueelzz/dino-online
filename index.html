@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dino Game Online</title>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { width: 100vw; height: 100vh; overflow: hidden; display: flex; justify-content: center; align-items: center; background: #f7f7f7; font-family: 'Press Start 2P', monospace; color: #535353; }
+        body.night { background: #222; color: #fff;}
+        #gameCanvas { image-rendering: pixelated; display: none; position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+        .menu-container { text-align: center; max-width: 600px; padding: 20px; display: none; }
+        .menu-container.active { display: block; animation: fadeIn 0.3s ease; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        .menu-title { font-size: 32px; margin-bottom: 40px; text-shadow: 4px 4px 0px rgba(0,0,0,0.2); }
+        .input-group { margin: 30px 0; }
+        .input-group label { display: block; font-size: 14px; margin-bottom: 15px; }
+        .input-group input, #roomCodeInput { width: 100%; padding: 15px; font-family: 'Press Start 2P', monospace; font-size: 16px; border: 3px solid #535353; text-align: center; outline: none; text-transform: uppercase; }
+        .character-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 20px; margin: 30px 0; }
+        .character-card { padding: 20px; border: 3px solid #535353; cursor: pointer; }
+        .character-card.selected { border-color: #4CAF50; background: #E8F5E9; }
+        .character-preview { width: 60px; height: 60px; margin: 0 auto 10px; image-rendering: pixelated; }
+        .character-name { font-size: 10px; margin-top: 10px; }
+        .btn { padding: 15px 30px; font-family: 'Press Start 2P', monospace; font-size: 14px; border: 3px solid #535353; background: #fff; color: #535353; cursor: pointer; margin: 10px; }
+        .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+        #lobby { border: 3px solid #535353; padding: 30px; }
+        #lobbyRoomCode { background: #eee; padding: 5px 10px; border-radius: 5px; color: #000; }
+        #playerList { margin: 20px 0; text-align: left; min-height: 100px; }
+        .player-list-item.host::after { content: ' (Host)'; font-size: 10px; color: #888; }
+        .player-list-item .ready-status { color: #4CAF50; }
+        .in-game-ui { position: absolute; top: 20px; font-size: 12px; z-index: 10; }
+        #deadPlayersList { left: 20px; }
+        #ranking { right: 20px; text-align: right; }
+        .dead-player::before { content: '❌ '; }
+        .dead-player { text-decoration: line-through; }
+        #countdown { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 20; font-size: 80px; }
+        #gameOverScreen { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 20; text-align: center; display: none; background: rgba(247,247,247,0.8); padding: 40px; border: 3px solid #535353; }
+    </style>
+</head>
+<body>
+    <div class="menu-container active" id="mainMenu">
+        <div class="menu-title">DINO ONLINE</div>
+        <button class="btn" id="createRoomBtn">CRIAR SALA</button>
+        <div style="margin: 20px 0;">OU</div>
+        <input type="text" id="roomCodeInput" placeholder="CÓDIGO DA SALA" maxlength="5" autocomplete="off">
+        <button class="btn" id="joinRoomBtn">ENTRAR NA SALA</button>
+        <div id="error-message" style="color: red; margin-top: 15px;"></div>
+    </div>
+    <div class="menu-container" id="lobby">
+        <div class="menu-title">SALA DE ESPERA</div>
+        <div class="info-text">CÓDIGO: <strong id="lobbyRoomCode"></strong></div>
+        <div id="playerList"></div>
+        <div><button class="btn" id="leaveRoomBtn">SAIR DA SALA</button><button class="btn" id="startGameBtn" style="display: none;">INICIAR JOGO</button></div>
+    </div>
+    <div class="menu-container" id="playerSetupMenu">
+        <div id="step1">
+            <div class="input-group"><label for="nicknameInput">DIGITE SEU NICKNAME:</label><input type="text" id="nicknameInput" maxlength="12" placeholder="PLAYER" autocomplete="off"></div>
+            <button class="btn" id="btnNext1">PRÓXIMO</button>
+        </div>
+        <div id="step2" style="display:none;">
+            <div class="info-text">ESCOLHA SEU PERSONAGEM:</div><div class="character-grid" id="characterGrid"></div>
+            <div style="margin-top: 20px;"><button class="btn" id="btnBack2">VOLTAR</button><button class="btn" id="btnReady" disabled>PRONTO</button></div>
+        </div>
+    </div>
+    <div id="countdown"></div>
+    <div id="deadPlayersList" class="in-game-ui"></div>
+    <div id="ranking" class="in-game-ui"></div>
+    <div id="gameOverScreen">
+        <div class="menu-title">FIM DE JOGO</div>
+        <div id="finalRanking"></div>
+        <button class="btn" id="playAgainBtn" style="display: none;">JOGAR NOVAMENTE</button>
+        <button class="btn" id="backToLobbyBtn">VOLTAR PARA O LOBBY</button>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const ui = {
+            mainMenu: document.getElementById('mainMenu'), lobby: document.getElementById('lobby'), playerSetupMenu: document.getElementById('playerSetupMenu'),
+            step1: document.getElementById('step1'), step2: document.getElementById('step2'), gameCanvas: document.getElementById('gameCanvas'),
+            createRoomBtn: document.getElementById('createRoomBtn'), joinRoomBtn: document.getElementById('joinRoomBtn'), roomCodeInput: document.getElementById('roomCodeInput'),
+            errorMessage: document.getElementById('error-message'), lobbyRoomCode: document.getElementById('lobbyRoomCode'), playerList: document.getElementById('playerList'),
+            leaveRoomBtn: document.getElementById('leaveRoomBtn'), startGameBtn: document.getElementById('startGameBtn'), nicknameInput: document.getElementById('nicknameInput'),
+            btnNext1: document.getElementById('btnNext1'), characterGrid: document.getElementById('characterGrid'), btnBack2: document.getElementById('btnBack2'),
+            btnReady: document.getElementById('btnReady'), countdown: document.getElementById('countdown'), deadPlayersList: document.getElementById('deadPlayersList'),
+            ranking: document.getElementById('ranking'), gameOverScreen: document.getElementById('gameOverScreen'), finalRanking: document.getElementById('finalRanking'),
+            playAgainBtn: document.getElementById('playAgainBtn'), backToLobbyBtn: document.getElementById('backToLobbyBtn'),
+        };
+
+        const socket = io();
+        let localPlayerId = null;
+        let gameInstance = null;
+        let selectedCharacterId = null;
+        let currentHostId = null;
+
+        const CHARACTERS = [
+            { id: 'dino', name: 'DINO', drawRunning: function(c,x,y,f,n){ c.fillStyle=n?'#fff':'#535353'; c.fillRect(x+22,y,22,16); c.fillRect(x+18,y+16,26,16); c.fillRect(x+14,y+32,16,4); c.fillRect(x+30,y+32,12,4); c.fillRect(x+6,y+4,12,12); c.fillStyle=n?'#222':'#fff'; c.fillRect(x+10,y+6,4,4); c.fillStyle=n?'#fff':'#535353'; c.fillRect(x+36,y+18,4,8); if(f===0){c.fillRect(x+16,y+36,6,8);c.fillRect(x+30,y+36,6,8);}else{c.fillRect(x+18,y+36,6,8);c.fillRect(x+28,y+36,6,8);} }, drawDucking: function(c,x,y,n){ c.fillStyle=n?'#fff':'#535353'; c.fillRect(x+22,y+8,40,16); c.fillRect(x+14,y+24,20,4); c.fillRect(x+6,y+10,12,10); c.fillStyle=n?'#222':'#fff'; c.fillRect(x+10,y+12,4,4); c.fillStyle=n?'#fff':'#535353'; c.fillRect(x+54,y+14,4,6); c.fillRect(x+38,y+24,6,4); } },
+            { id: 'robo', name: 'ROBO', drawRunning: function(c,x,y,f,n){ c.fillStyle=n?'#64B5F6':'#1976D2'; c.fillRect(x+10,y+2,24,18); c.fillRect(x+20,y,4,2); c.fillStyle=n?'#222':'#FFF'; c.fillRect(x+14,y+8,6,6); c.fillRect(x+24,y+8,6,6); c.fillStyle=n?'#64B5F6':'#1976D2'; c.fillRect(x+14,y+20,16,20); c.fillRect(x+8,y+22,4,12); c.fillRect(x+32,y+22,4,12); if(f===0){c.fillRect(x+16,y+40,5,7);c.fillRect(x+23,y+40,5,7);}else{c.fillRect(x+18,y+40,5,7);c.fillRect(x+21,y+40,5,7);} }, drawDucking: function(c,x,y,n){ c.fillStyle=n?'#64B5F6':'#1976D2'; c.fillRect(x+10,y+10,24,14); c.fillRect(x+14,y+24,16,4); c.fillStyle=n?'#222':'#FFF'; c.fillRect(x+14,y+14,4,4); c.fillRect(x+24,y+14,4,4); } },
+            { id: 'ninja', name: 'NINJA', drawRunning: function(c,x,y,f,n){ c.fillStyle=n?'#888':'#000'; c.fillRect(x+14,y+4,16,14); c.fillStyle='#D32F2F'; c.fillRect(x+12,y+4,20,4); c.fillStyle=n?'#888':'#000'; c.fillStyle='#FFF'; c.fillRect(x+18,y+10,3,3); c.fillRect(x+25,y+10,3,3); c.fillStyle=n?'#888':'#000'; c.fillRect(x+16,y+18,12,18); c.fillRect(x+12,y+20,4,10); c.fillRect(x+28,y+20,4,10); if(f===0){c.fillRect(x+18,y+36,4,11);c.fillRect(x+24,y+36,4,11);}else{c.fillRect(x+16,y+36,4,11);c.fillRect(x+26,y+36,4,11);} }, drawDucking: function(c,x,y,n){ c.fillStyle=n?'#888':'#000'; c.fillRect(x+14,y+12,28,12); c.fillStyle='#D32F2F'; c.fillRect(x+12,y+12,4,4); c.fillStyle='#FFF'; c.fillRect(x+18,y+16,3,2); } },
+            { id: 'alien', name: 'ALIEN', drawRunning: function(c,x,y,f,n){ c.fillStyle=n?'#81C784':'#4CAF50'; c.fillRect(x+8,y,28,20); c.fillStyle='#000'; c.fillRect(x+12,y+6,8,10); c.fillRect(x+24,y+6,8,10); c.fillStyle=n?'#81C784':'#4CAF50'; c.fillRect(x+16,y+20,12,14); c.fillRect(x+10,y+22,4,10); c.fillRect(x+30,y+22,4,10); if(f===0){c.fillRect(x+18,y+34,4,13);c.fillRect(x+24,y+34,4,13);}else{c.fillRect(x+16,y+34,4,13);c.fillRect(x+26,y+34,4,13);} }, drawDucking: function(c,x,y,n){ c.fillStyle=n?'#81C784':'#4CAF50'; c.fillRect(x+8,y+8,36,16); c.fillStyle='#000'; c.fillRect(x+12,y+12,6,6); c.fillRect(x+24,y+12,6,6); } }
+        ];
+
+        CHARACTERS.forEach(c => {
+            const originalDrawRunning = c.drawRunning;
+            c.drawRunning = function(ctx, x, y, frame, night, opacity, nickname) { ctx.save(); ctx.globalAlpha = opacity; originalDrawRunning.call(this, ctx, x, y, frame, night); if (nickname) { ctx.font = '10px "Press Start 2P"'; ctx.textAlign = 'center'; ctx.fillStyle = night ? '#fff' : '#535353'; ctx.fillText(nickname, x + 22, y - 5); } ctx.restore(); }
+            const originalDrawDucking = c.drawDucking;
+            c.drawDucking = function(ctx, x, y, night, opacity, nickname) { ctx.save(); ctx.globalAlpha = opacity; originalDrawDucking.call(this, ctx, x, y, night); if (nickname) { ctx.font = '10px "Press Start 2P"'; ctx.textAlign = 'center'; ctx.fillStyle = night ? '#fff' : '#535353'; ctx.fillText(nickname, x + 29, y - 5); } ctx.restore(); }
+        });
+
+        const ObstacleDrawer = {
+            draw: function(ctx, type, width, x, y, frame, nightMode) {
+                if (type === 'ptero') {
+                    this.drawPtero(ctx, x, y, frame, nightMode);
+                } else if (type === 'cactus') {
+                    this.drawCactus(ctx, width, x, y, nightMode);
+                }
+            },
+            drawCactus: function(ctx, width, x, y, nightMode) {
+                ctx.fillStyle = nightMode ? '#fff' : '#535353';
+                const scale = 1.5; // Same scale as server
+
+                // The 'y' passed is the top of the bounding box. The original art was for a 35px height.
+                // We adjust the drawing y-position to account for the new, larger scaled height.
+                const y_draw = y - (35 * scale - 35);
+                
+                if (width <= 17 * scale) { // Small cactus
+                    ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale);
+                    ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                    ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                } else if (width <= 34 * scale) { // Medium cactus
+                    ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale);
+                    ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                    ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                    
+                    ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale);
+                    ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                    ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                } else { // Large cactus
+                    ctx.fillRect(x + 6*scale, y_draw + 7*scale, 4*scale, 28*scale);
+                    ctx.fillRect(x + 2*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                    ctx.fillRect(x + 10*scale, y_draw + 14*scale, 4*scale, 14*scale);
+
+                    ctx.fillRect(x + 23*scale, y_draw + 7*scale, 4*scale, 28*scale);
+                    ctx.fillRect(x + 19*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                    ctx.fillRect(x + 27*scale, y_draw + 14*scale, 4*scale, 14*scale);
+
+                    ctx.fillRect(x + 40*scale, y_draw + 7*scale, 4*scale, 28*scale);
+                    ctx.fillRect(x + 36*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                    ctx.fillRect(x + 44*scale, y_draw + 14*scale, 4*scale, 14*scale);
+                }
+            },
+            drawPtero: function(ctx, x, y, frame, nightMode) {
+                ctx.fillStyle = nightMode ? '#fff' : '#535353';
+                ctx.fillRect(x + 10, y + 8, 20, 12); ctx.fillRect(x + 2, y + 10, 8, 8); ctx.fillRect(x + 0, y + 12, 2, 4);
+                if (frame === 0) { ctx.fillRect(x + 14, y + 0, 16, 8); ctx.fillRect(x + 14, y + 20, 16, 8); }
+                else { ctx.fillRect(x + 14, y + 4, 16, 4); ctx.fillRect(x + 14, y + 24, 16, 4); }
+                ctx.fillRect(x + 30, y + 12, 14, 4); ctx.fillRect(x + 38, y + 8, 6, 4);
+            }
+        };
+
+        class Cloud {
+            constructor(canvasWidth) { this.width = 46; this.height = 14; this.x = canvasWidth + Math.random() * canvasWidth; this.y = 50 + Math.random() * 80; this.speed = 0.5 + Math.random() * 1.5; }
+            update(gameSpeed) { this.x -= this.speed * ((gameSpeed || 6) / 6); }
+            draw(ctx, nightMode) { ctx.fillStyle = nightMode ? '#fff' : '#535353'; ctx.fillRect(this.x + 10, this.y + 4, 26, 6); ctx.fillRect(this.x + 6, this.y + 6, 34, 2); ctx.fillRect(this.x + 4, this.y + 8, 38, 2); }
+        }
+
+        class DinoGame {
+            constructor(room) {
+                this.canvas = ui.gameCanvas; this.ctx = this.canvas.getContext('2d');
+                this.players = room.players; this.obstacles = []; this.nightMode = false;
+                this.serverAnimationFrame = 0; this.gameSpeed = 6; this.groundY = 0;
+                this.clouds = []; for (let i = 0; i < 5; i++) { this.clouds.push(new Cloud(this.canvas.width)); }
+                this.groundOffset = 0;
+                this.resizeCanvas(); window.addEventListener('resize', this.resizeCanvas); this.setupInputHandlers();
+                this.characterAnimationFrame = 0;
+                this.characterAnimationInterval = setInterval(() => { this.characterAnimationFrame = (this.characterAnimationFrame + 1) % 2; }, 200);
+            }
+            resizeCanvas = () => { this.canvas.width = window.innerWidth; this.canvas.height = window.innerHeight; this.groundY = this.canvas.height * 0.8; }
+            setupInputHandlers() { this.keydownHandler = e => { if (!this.players[localPlayerId] || !this.players[localPlayerId].isAlive) return; if (e.code === 'Space' || e.code === 'ArrowUp') socket.emit('playerAction', 'jump'); else if (e.code === 'ArrowDown') socket.emit('playerAction', 'duck'); }; this.keyupHandler = e => { if (e.code === 'ArrowDown') socket.emit('playerAction', 'stand'); }; document.addEventListener('keydown', this.keydownHandler); document.addEventListener('keyup', this.keyupHandler); }
+            updateState(newState) { this.players = newState.players; this.obstacles = newState.obstacles; this.serverAnimationFrame = newState.animationFrame; this.gameSpeed = newState.gameSpeed; }
+            checkCollision() {
+                const player = this.players[localPlayerId];
+                if (!player || !player.isAlive) return;
+                const playerHeight = player.isDucking ? 30 : 47;
+                const playerBox = { x: player.x, y: this.groundY + player.y - playerHeight, width: 44, height: playerHeight };
+                for (const obs of this.obstacles) {
+                    const obstacleY = this.groundY - (obs.height + (obs.yOffset || 0));
+                    const obsBox = { x: obs.x, y: obstacleY, width: obs.width, height: obs.height };
+                    if (playerBox.x < obsBox.x + obsBox.width && playerBox.x + playerBox.width > obsBox.x && playerBox.y < obsBox.y + obsBox.height && playerBox.y + playerBox.height > obsBox.y) {
+                        player.isAlive = false; socket.emit('playerDied'); break;
+                    }
+                }
+            }
+            draw = () => {
+                if (!gameInstance) return;
+                this.checkCollision();
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.ctx.strokeStyle = this.nightMode ? '#fff' : '#535353';
+                this.ctx.beginPath(); this.ctx.moveTo(0, this.groundY); this.ctx.lineTo(this.canvas.width, this.groundY); this.ctx.stroke();
+                this.groundOffset = (this.groundOffset - (this.gameSpeed || 6)) % 40;
+                for (let i = 0; i < this.canvas.width / 20; i++) { if (Math.floor(i + this.groundOffset/20) % 2 === 0) this.ctx.fillRect(i * 20 + (this.groundOffset % 20), this.groundY + 2, 6, 2); }
+                this.clouds.forEach(cloud => { cloud.update(this.gameSpeed); if (cloud.x + cloud.width < 0) { cloud.x = this.canvas.width + Math.random() * 300; } cloud.draw(this.ctx, this.nightMode); });
+                this.obstacles.forEach(o => { const obstacleY = this.groundY - (o.height + (o.yOffset || 0)); ObstacleDrawer.draw(this.ctx, o.type, o.width, o.x, obstacleY, this.serverAnimationFrame, this.nightMode); });
+                let deadPlayersHTML = ''; let rankingHTML = 'RANKING<br>-----------<br>';
+                const playerArray = Object.values(this.players).sort((a, b) => (b.score || 0) - (a.score || 0));
+                playerArray.forEach(p => { if(p.nickname) rankingHTML += `<div>${p.nickname} - ${p.score || 0}</div>`; });
+                for (const id in this.players) {
+                    const p = this.players[id];
+                    const character = CHARACTERS.find(c => c.id === p.characterId);
+                    if (!character) continue;
+                    if (p.isAlive) { const opacity = (id === localPlayerId) ? 1.0 : 0.4; const playerHeight = p.isDucking ? 30 : 47; const drawFunc = p.isDucking ? character.drawDucking : character.drawRunning; drawFunc.call(character, this.ctx, p.x, this.groundY + p.y - playerHeight, this.characterAnimationFrame, this.nightMode, opacity, p.nickname);
+                    } else if (p.nickname) { deadPlayersHTML += `<div class="dead-player">${p.nickname}</div>`; }
+                }
+                ui.deadPlayersList.innerHTML = deadPlayersHTML; ui.ranking.innerHTML = rankingHTML; requestAnimationFrame(this.draw);
+            }
+            destroy() { clearInterval(this.characterAnimationInterval); window.removeEventListener('resize', this.resizeCanvas); document.removeEventListener('keydown', this.keydownHandler); document.removeEventListener('keyup', this.keyupHandler); ui.gameCanvas.style.display = 'none'; ui.deadPlayersList.innerHTML = ''; ui.ranking.innerHTML = ''; }
+        }
+
+        function switchMenu(menuId) { ['mainMenu', 'lobby', 'playerSetupMenu'].forEach(id => ui[id].classList.remove('active')); if(menuId) ui[menuId].classList.add('active'); }
+        function updateLobby(room) { switchMenu('lobby'); currentHostId = room.host; ui.playerList.innerHTML = ''; let allReady = Object.keys(room.players).length > 0; for(const id in room.players) { const player = room.players[id]; let text = player.nickname || 'Joining...'; if (player.isReady) text += ` <span class="ready-status">✓</span>`; else allReady = false; const playerEl = document.createElement('div'); playerEl.className = 'player-list-item'; if (id === room.host) playerEl.classList.add('host'); playerEl.innerHTML = text; ui.playerList.appendChild(playerEl); } ui.startGameBtn.style.display = (socket.id === room.host && allReady) ? 'inline-block' : 'none'; }
+        function setupEventListeners() {
+            ui.createRoomBtn.addEventListener('click', () => socket.emit('createRoom')); ui.joinRoomBtn.addEventListener('click', () => { const code = ui.roomCodeInput.value.trim(); if(code) socket.emit('joinRoom', {roomCode: code, screenWidth: window.innerWidth}); }); ui.leaveRoomBtn.addEventListener('click', () => socket.emit('leaveRoom')); ui.startGameBtn.addEventListener('click', () => socket.emit('startGameRequest')); ui.playAgainBtn.addEventListener('click', () => { ui.gameOverScreen.style.display = 'none'; socket.emit('playAgainRequest'); }); ui.backToLobbyBtn.addEventListener('click', () => { ui.gameOverScreen.style.display = 'none'; switchMenu('lobby'); }); ui.nicknameInput.addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase(); }); ui.btnNext1.addEventListener('click', () => { if (ui.nicknameInput.value.trim()) { ui.step1.style.display = 'none'; ui.step2.style.display = 'block'; } }); ui.btnBack2.addEventListener('click', () => { ui.step1.style.display = 'block'; ui.step2.style.display = 'none'; }); ui.characterGrid.addEventListener('click', (e) => { const card = e.target.closest('.character-card'); if (card) { selectedCharacterId = card.dataset.charId; document.querySelectorAll('.character-card').forEach(c => c.classList.remove('selected')); card.classList.add('selected'); ui.btnReady.disabled = false; } }); ui.btnReady.addEventListener('click', () => { const nickname = ui.nicknameInput.value.trim(); if (nickname && selectedCharacterId) { socket.emit('playerReady', { nickname, characterId: selectedCharacterId }); switchMenu('lobby'); } }); }
+        function setupSocketListeners() {
+            socket.on('connect', () => { localPlayerId = socket.id; });
+            socket.on('roomCreated', (roomCode) => { ui.lobbyRoomCode.textContent = roomCode; });
+            socket.on('joinedRoom', (roomCode, room) => { ui.lobbyRoomCode.textContent = roomCode; updateLobby(room); });
+            socket.on('requestPlayerSetup', () => { switchMenu('playerSetupMenu'); ui.step1.style.display = 'block'; ui.step2.style.display = 'none'; ui.nicknameInput.value = ''; ui.btnReady.disabled = true; document.querySelectorAll('.character-card').forEach(c => c.classList.remove('selected')); });
+            socket.on('updateLobby', (room) => { updateLobby(room); });
+            socket.on('leftRoom', () => { switchMenu('mainMenu'); ui.gameCanvas.style.display = 'none'; if(gameInstance) {gameInstance.destroy(); gameInstance = null;} });
+            socket.on('error', (message) => { ui.errorMessage.textContent = message; setTimeout(() => ui.errorMessage.textContent = '', 3000); });
+            socket.on('gameStarting', (countdown) => { switchMenu(null); ui.countdown.style.display = 'block'; ui.countdown.textContent = countdown > 0 ? countdown : 'GO!'; });
+            socket.on('gameStarted', (room) => { ui.countdown.style.display = 'none'; ui.gameCanvas.style.display = 'block'; gameInstance = new DinoGame(room); requestAnimationFrame(gameInstance.draw); });
+            socket.on('gameStateUpdate', (state) => gameInstance?.updateState(state));
+            socket.on('gameOver', (data) => {
+                if(gameInstance) { gameInstance.destroy(); gameInstance = null; }
+                if (data && data.players) {
+                    currentHostId = data.hostId;
+                    const playerArray = Object.values(data.players).sort((a,b) => b.score - a.score);
+                    let rankingHTML = '';
+                    playerArray.forEach(p => { rankingHTML += `<div>${p.nickname} - ${p.score}</div>`; });
+                    ui.finalRanking.innerHTML = rankingHTML;
+                }
+                if (localPlayerId === currentHostId) {
+                    ui.playAgainBtn.style.display = 'inline-block';
+                } else {
+                    ui.playAgainBtn.style.display = 'none';
+                }
+                ui.backToLobbyBtn.style.display = 'inline-block';
+                ui.gameOverScreen.style.display = 'block';
+            });
+        }
+        function init() { CHARACTERS.forEach(char => { const card = document.createElement('div'); card.className = 'character-card'; card.dataset.charId = char.id; const canvas = document.createElement('canvas'); canvas.width = 60; canvas.height = 60; canvas.className = 'character-preview'; char.drawRunning(canvas.getContext('2d'), 5, 5, 0, false, 1.0, ''); const name = document.createElement('div'); name.className = 'character-name'; name.textContent = char.name; card.appendChild(canvas); card.appendChild(name); ui.characterGrid.appendChild(card); }); setupEventListeners(); setupSocketListeners(); switchMenu('mainMenu'); }
+
+        init();
+    </script>
+</body>
+</html>
