@@ -46,6 +46,7 @@
     </style>
 </head>
 <body>
+    <audio id="gameSoundtrack" src="soundtrack.mp3" loop></audio>
     <div class="menu-container active" id="mainMenu">
         <div class="menu-title">DINO ONLINE</div>
 
@@ -297,9 +298,21 @@
             socket.on('leftRoom', () => { switchMenu('mainMenu'); ui.gameCanvas.style.display = 'none'; if(gameInstance) {gameInstance.destroy(); gameInstance = null;} socket.emit('getRoomList'); });
             socket.on('error', (message) => { ui.errorMessage.textContent = message; setTimeout(() => ui.errorMessage.textContent = '', 3000); });
             socket.on('gameStarting', (countdown) => { switchMenu(null); ui.countdown.style.display = 'block'; ui.countdown.textContent = countdown > 0 ? countdown : 'GO!'; ui.gameOverScreen.style.display = 'none'; });
-            socket.on('gameStarted', (room) => { ui.countdown.style.display = 'none'; ui.gameCanvas.style.display = 'block'; ui.gameOverScreen.style.display = 'none'; gameInstance = new DinoGame(room); requestAnimationFrame(gameInstance.draw); });
+            socket.on('gameStarted', (room) => { 
+                document.getElementById("gameSoundtrack").volume = 0.3;
+                document.getElementById("gameSoundtrack").play();
+
+                ui.countdown.style.display = 'none';
+                ui.gameCanvas.style.display = 'block'; 
+                ui.gameOverScreen.style.display = 'none'; 
+                gameInstance = new DinoGame(room); 
+                requestAnimationFrame(gameInstance.draw); 
+            });
             socket.on('gameStateUpdate', (state) => gameInstance?.updateState(state));
             socket.on('gameOver', (data) => {
+                document.getElementById("gameSoundtrack").pause();
+                document.getElementById("gameSoundtrack").currentTime = 0;
+
                 if(gameInstance) { gameInstance.destroy(); gameInstance = null; }
                 if (data && data.players) {
                     currentHostId = data.hostId;
